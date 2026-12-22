@@ -242,7 +242,7 @@ function wToggle() {
     wStart = performance.now();
     btn.textContent = '⏸ ПАУЗА';
     resetTimer();
-    if (window.innerWidth <= 800) document.getElementById('panel').classList.add('hide');
+    if (window.innerWidth <= 960 || window.innerHeight <= 540) document.getElementById('panel').classList.add('hide');
   } else {
     btn.textContent = '▶ ЗАПУСК ГРУППЫ';
   }
@@ -274,6 +274,9 @@ setInterval(() => {
   if (!flying && list.length > 0) { wRun = false; document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ'; }
 }, 50);
 
+if (window.innerWidth <= 960 || window.innerHeight <= 540) {
+  document.getElementById('panel').classList.add('hide');
+}
 wSel(0);
 wSync(true);
 wLoadBuildings(false);
@@ -513,7 +516,7 @@ function wToggle() {
     wStart = performance.now();
     btn.textContent = '⏸ ПАУЗА';
     resetTimer();
-    if (window.innerWidth <= 800) document.getElementById('panel').classList.add('hide');
+    if (window.innerWidth <= 960 || window.innerHeight <= 540) document.getElementById('panel').classList.add('hide');
   } else {
     btn.textContent = '▶ ЗАПУСК ГРУППЫ';
   }
@@ -545,6 +548,9 @@ setInterval(() => {
   if (!flying && list.length > 0) { wRun = false; document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ'; }
 }, 50);
 
+if (window.innerWidth <= 960 || window.innerHeight <= 540) {
+  document.getElementById('panel').classList.add('hide');
+}
 wSel(0);
 wSync(true);
 wLoadBuildings(false);
@@ -584,18 +590,28 @@ wLoadBuildings(false);
   }
   .ok { color: #4ade80; font-weight: bold; }
   .no { color: #f87171; font-weight: bold; }
-  #mob-btn { position: fixed; top: 10px; left: 10px; z-index: 2000; background: #0f172a; color: #facc15; border: 1px solid #facc15; border-radius: 6px; padding: 6px 10px; font-weight: bold; cursor: pointer; }
-  #panel { position: fixed; top: 0; left: 0; width: 315px; max-width: 88vw; height: 100%; background: rgba(17,20,23,0.96); border-right: 2px solid #334155; padding: 44px 8px 10px 8px; overflow-y: auto; z-index: 1900; display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+  #mob-btn { position: fixed; top: 8px; left: 8px; z-index: 2000; background: rgba(15,23,42,0.92); color: #facc15; border: 1px solid #facc15; border-radius: 6px; padding: 5px 9px; font-weight: bold; cursor: pointer; font-size: 11px; }
+  #fs-btn { position: fixed; top: 8px; left: 82px; z-index: 2000; background: rgba(15,23,42,0.92); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; padding: 5px 8px; font-weight: bold; cursor: pointer; font-size: 11px; }
+  #panel { position: fixed; top: 0; left: 0; width: 295px; max-width: 85vw; height: 100%; background: rgba(17,20,23,0.95); border-right: 2px solid #334155; padding: 40px 8px 14px 8px; overflow-y: auto; z-index: 1900; display: flex; flex-direction: column; gap: 5px; font-size: 11px; -webkit-overflow-scrolling: touch; }
   #panel.hide { display: none; }
   .prow { display: flex; gap: 4px; align-items: center; }
-  .prow input { background: #0d1013; color: #fff; border: 1px solid #475569; border-radius: 4px; padding: 4px; font-family: Consolas, monospace; font-size: 11px; width: 64px; }
+  .prow input { background: #0d1013; color: #fff; border: 1px solid #475569; border-radius: 4px; padding: 4px; font-family: Consolas, monospace; font-size: 11px; width: 60px; }
   .prow input[type="text"] { flex: 1; width: auto; }
-  .pbtn { border: none; border-radius: 4px; padding: 5px 8px; font-weight: bold; cursor: pointer; color: #fff; background: #1e293b; font-size: 11px; }
-  @media (max-width: 800px) { #split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } #map { border-right: none; border-bottom: 2px solid #334155; } }
+  .pbtn { border: none; border-radius: 4px; padding: 5px 7px; font-weight: bold; cursor: pointer; color: #fff; background: #1e293b; font-size: 11px; }
+  @media (max-width: 760px) and (orientation: portrait) {
+    #split { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    #map { border-right: none; border-bottom: 2px solid #334155; }
+  }
+  @media (max-height: 540px), (max-width: 960px) {
+    .badge { font-size: 10px; padding: 3px 7px; top: 8px; }
+    #cam-info { font-size: 10px; top: 34px; padding: 3px 7px; }
+    #hud3d { font-size: 10px; padding: 5px 8px; bottom: 6px; left: 6px; right: 6px; gap: 4px; }
+  }
 </style>
 </head>
 <body>
-<button id="mob-btn" onclick="document.getElementById('panel').classList.toggle('hide'); setTimeout(() => { map.invalidateSize(); onWindowResize(); }, 50);">☰ Панель</button>
+<button id="mob-btn" onclick="document.getElementById('panel').classList.toggle('hide'); setTimeout(() => { map.invalidateSize(); onWindowResize(); }, 50);">☰ Меню</button>
+<button id="fs-btn" onclick="if (!document.fullscreenElement) { document.documentElement.requestFullscreen().catch(()=>{}); } else { document.exitFullscreen(); }">⛶</button>
 <div id="panel">
   <b style="color:#ffd23f;">👁️ ТОЧКА НАБЛЮДЕНИЯ (H = 2 м)</b>
   <div class="prow">
@@ -1664,7 +1680,7 @@ function wToggle() {
     wStart = performance.now();
     btn.textContent = '⏸ ПАУЗА';
     resetTimer();
-    if (window.innerWidth <= 800) document.getElementById('panel').classList.add('hide');
+    if (window.innerWidth <= 960 || window.innerHeight <= 540) document.getElementById('panel').classList.add('hide');
   } else {
     btn.textContent = '▶ ЗАПУСК ГРУППЫ';
   }
@@ -1696,6 +1712,9 @@ setInterval(() => {
   if (!flying && list.length > 0) { wRun = false; document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ'; }
 }, 50);
 
+if (window.innerWidth <= 960 || window.innerHeight <= 540) {
+  document.getElementById('panel').classList.add('hide');
+}
 wSel(0);
 wSync(true);
 wLoadBuildings(false);
