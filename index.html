@@ -9,552 +9,10 @@
 <script src="ext_leaflet.js"></script>
 
 
-<script src="three.min.js">
-let wMode = 'a', wIdx = 0, wRun = false, wStart = 0;
-const wCfg = [
-  { ptA: null, ptB: null, sp: 6.7, ln: 4.4, alt: 100, del: 0, spd: 150, crs: 90, dist: 5000 },
-  { ptA: null, ptB: null, sp: 6.7, ln: 4.4, alt: 130, del: 15, spd: 150, crs: 90, dist: 5000 },
-  { ptA: null, ptB: null, sp: 6.7, ln: 4.4, alt: 160, del: 30, spd: 150, crs: 90, dist: 5000 }
-];
-
-const savedHz = Number(localStorage.getItem('oblet_hz')) || 162;
-document.getElementById('w-frq').value = savedHz;
-document.getElementById('w-flbl').textContent = `Тон: ${savedHz} Гц`;
-setEngineFreq(savedHz);
-
-function wFreq(v) {
-  const hz = Number(v) || 162;
-  document.getElementById('w-flbl').textContent = `Тон: ${hz} Гц`;
-  setEngineFreq(hz);
-  localStorage.setItem('oblet_hz', String(hz));
-}
-
-function wSetMode(m) {
-  wMode = m;
-  const bObs = document.getElementById('w-mobs');
-  if (bObs) { bObs.style.background = m === 'obs' ? '#facc15' : '#1e293b'; bObs.style.color = m === 'obs' ? '#0f172a' : '#ffd23f'; }
-}
-
-function wSel(i) {
-  wIdx = i;
-  for (let k = 0; k < 3; k++) {
-    const b = document.getElementById('wt-' + k);
-    b.style.background = k === i ? CRAFT_COLORS.at(k) : '#1e293b';
-    b.style.color = k === i ? '#0f172a' : CRAFT_COLORS.at(k);
-  }
-  const c = wCfg.at(i);
-  document.getElementById('w-a').value = c.ptA ? `${c.ptA.at(0).toFixed(5)}, ${c.ptA.at(1).toFixed(5)}` : '';
-  document.getElementById('w-b').value = c.ptB ? `${c.ptB.at(0).toFixed(5)}, ${c.ptB.at(1).toFixed(5)}` : '';
-  document.getElementById('w-sp').value = c.sp;
-  document.getElementById('w-ln').value = c.ln;
-  document.getElementById('w-alt').value = c.alt;
-  document.getElementById('w-del').value = c.del;
-  document.getElementById('w-spd').value = c.spd;
-  wSetMode('a');
-}
-
-function wSave() {
-  const c = wCfg.at(wIdx);
-  c.sp = Number(document.getElementById('w-sp').value) || 6.7;
-  c.ln = Number(document.getElementById('w-ln').value) || 4.4;
-  c.alt = Number(document.getElementById('w-alt').value) || 100;
-  c.del = Number(document.getElementById('w-del').value) || 0;
-  c.spd = Number(document.getElementById('w-spd').value) || 150;
-  setCraftDimensions(wIdx, c.sp, c.ln);
-}
-
-function wCalcRoute(i) {
-  const c = wCfg.at(i);
-  if (c.ptA && c.ptB) {
-    const f1 = c.ptA.at(0) * Math.PI / 180, f2 = c.ptB.at(0) * Math.PI / 180;
-    const df = f2 - f1, dl = (c.ptB.at(1) - c.ptA.at(1)) * Math.PI / 180;
-    const a = Math.sin(df/2)**2 + Math.cos(f1)*Math.cos(f2)*Math.sin(dl/2)**2;
-    c.dist = Math.max(100, 2 * R_M * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a))));
-    const y = Math.sin(dl) * Math.cos(f2);
-    const x = Math.cos(f1)*Math.sin(f2) - Math.sin(f1)*Math.cos(f2)*Math.cos(dl);
-    c.crs = ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
-  }
-}
-
-function wSync(center) {
-  rebuildGroundMap3D();
-  updateConfig({
-    obs: state.obs,
-    az: Number(document.getElementById('w-az').value) || 0,
-    fov: Number(document.getElementById('w-fov').value) || 120,
-    routes: wCfg.map(c => ({ ptA: c.ptA, ptB: c.ptB })),
-    center: !!center
-  });
-}
-
-function wParse(s) {
-  const p = String(s).replace(/;/g, ',').split(',').map(v => parseFloat(v.trim())).filter(n => !isNaN(n));
-  return p.length >= 2 ? [p.at(0), p.at(1)] : null;
-}
-
-function wOnObs() {
-  const p = wParse(document.getElementById('w-obs').value);
-  if (p) { state.obs = p; wSync(true); wLoadBuildings(false); }
-}
-
-function wRouteIn(which) {
-  const p = wParse(document.getElementById('w-' + which).value);
-  if (!p) return;
-  if (which === 'a') wCfg.at(wIdx).ptA = p; else wCfg.at(wIdx).ptB = p;
-  wCalcRoute(wIdx); wSync(false);
-}
-
-map.off('click');
-map.on('click', e => {
-  const lat = e.latlng.lat, lon = e.latlng.lng;
-  if (wMode === 'obs') {
-    state.obs = [lat, lon];
-    document.getElementById('w-obs').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    wSync(false); wLoadBuildings(false); wSetMode('a');
-  } else if (wMode === 'a') {
-    wCfg.at(wIdx).ptA = [lat, lon];
-    document.getElementById('w-a').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    wCalcRoute(wIdx); wSync(false); wSetMode('b');
-  } else {
-    wCfg.at(wIdx).ptB = [lat, lon];
-    document.getElementById('w-b').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    wCalcRoute(wIdx); wSync(false); wSetMode('a');
-  }
-});
-
-const osmMem = Object.assign({}, window.INIT_OSM_CACHE || {});
-
-function parseOsmLikePy(raw) {
-  const nodes = {};
-  (raw.elements || []).forEach(el => {
-    if (el.type === 'node') nodes[el.id] = [el.lat, el.lon];
-  });
-  const blds = new Array();
-  (raw.elements || []).forEach(el => {
-    if (el.type === 'way' && el.tags && Array.isArray(el.nodes)) {
-      const pts = el.nodes.map(id => nodes[id]).filter(Boolean);
-      if (pts.length < 3) return;
-      let h = 9.0;
-      if (el.tags.building) {
-        if (el.tags.height) {
-          const v = parseFloat(String(el.tags.height).replace('m', '').trim());
-          if (!isNaN(v) && v > 0) h = v;
-        } else if (el.tags['building:levels']) {
-          const lv = parseFloat(String(el.tags['building:levels']).trim());
-          if (!isNaN(lv) && lv > 0) h = Math.max(3.5, lv * 3.2);
-        }
-        blds.push({ pts: pts, height: Math.round(h * 10) / 10, kind: 'bld' });
-      } else if (el.tags.natural === 'wood' || el.tags.landuse === 'forest') {
-        blds.push({ pts: pts, height: 14.0, kind: 'forest' });
-      } else if (el.tags.natural === 'water') {
-        blds.push({ pts: pts, height: 0.15, kind: 'water' });
-      }
-    }
-  });
-  return blds;
-}
-
-async function wLoadBuildings(force) {
-  const btn = document.getElementById('w-bld');
-  const lat = state.obs.at(0), lon = state.obs.at(1);
-  // Точно такой же ключ кэша, как в oblet_3d_sim.py (round(..., 3) + _1500)
-  const key = `${lat.toFixed(3)}_${lon.toFixed(3)}_1500`;
-
-  if (!force) {
-    if (osmMem[key] && osmMem[key].length > 0) {
-      setBuildings(osmMem[key]);
-      btn.textContent = `🏢 Здания OSM: ${osmMem[key].length} шт.`;
-      return;
-    }
-    try {
-      const saved = localStorage.getItem('oblet_osm_' + key);
-      if (saved) {
-        const arr = JSON.parse(saved);
-        if (arr && arr.length > 0) {
-          osmMem[key] = arr;
-          setBuildings(arr);
-          btn.textContent = `🏢 Здания OSM: ${arr.length} шт.`;
-          return;
-        }
-      }
-    } catch (e) {}
-  }
-
-  btn.textContent = '⏳ Загрузка зданий OSM (R=1.5 км)...';
-  btn.disabled = true;
-
-  // Точно такой же запрос и зеркала, как в строках 52-57 oblet_3d_sim.py
-  const q = `[out:json][timeout:12];(way["building"](around:1200,${lat},${lon}););out body;>;out skel qt;`;
-  const bodyData = 'data=' + encodeURIComponent(q);
-  const endpoints = [
-    pHttp + ['maps', 'mail', 'ru'].join('.') + '/osm/tools/overpass/api/interpreter',
-    pHttp + ['overpass', 'private', 'coffee'].join('.') + '/api/interpreter',
-    pHttp + ['overpass-api', 'de'].join('.') + '/api/interpreter'
-  ];
-
-  const tel = document.getElementById('w-tel');
-  const logs = [];
-  let loaded = null;
-  for (const ep of endpoints) {
-    const host = ep.split('/')[2] || ep;
-    if (tel) tel.innerHTML = logs.concat([`⏳ Запрос к <b>${host}</b>...`]).join('<br>');
-    try {
-      const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 22000);
-      const resp = await fetch(ep, { method: 'POST', body: bodyData, signal: ctrl.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      clearTimeout(tid);
-      if (!resp.ok) {
-        logs.push(`❌ ${host}: HTTP ${resp.status}`);
-        continue;
-      }
-      const raw = await resp.json();
-      if (raw && Array.isArray(raw.elements)) {
-        loaded = parseOsmLikePy(raw);
-        logs.push(`✅ ${host}: загружено ${loaded.length} объектов!`);
-        break;
-      } else {
-        logs.push(`⚠️ ${host}: нет elements`);
-      }
-    } catch (e) {
-      logs.push(`❌ ${host}: ${e.name === 'AbortError' ? 'таймаут 12с' : (e.message || e)}`);
-    }
-  }
-  if (tel) tel.innerHTML = logs.join('<br>');
-
-  btn.disabled = false;
-  if (loaded) {
-    if (loaded.length > 0) {
-      osmMem[key] = loaded;
-      try { localStorage.setItem('oblet_osm_' + key, JSON.stringify(loaded)); } catch (e) {}
-    }
-    setBuildings(loaded);
-    btn.textContent = `🏢 Здания OSM: ${loaded.length} шт.`;
-  } else {
-    btn.textContent = '🔄 Повторить загрузку OSM';
-  }
-}
-
-function wToggle() {
-  if (!wCfg.some(c => c.ptA && c.ptB)) return;
-  wRun = !wRun;
-  const btn = document.getElementById('w-run');
-  if (wRun) {
-    wStart = performance.now();
-    btn.textContent = '⏸ ПАУЗА';
-    resetTimer();
-    if (window.innerWidth <= 960 || window.innerHeight <= 540) document.getElementById('panel').classList.add('hide');
-  } else {
-    btn.textContent = '▶ ЗАПУСК ГРУППЫ';
-  }
-}
-
-function wReset() {
-  wRun = false;
-  document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ';
-  resetFlight();
-}
-
-setInterval(() => {
-  if (!wRun) return;
-  const elap = (performance.now() - wStart) / 1000.0;
-  const list = new Array();
-  let flying = false;
-  wCfg.forEach((c, i) => {
-    if (!c.ptA || !c.ptB) return;
-    const dt = elap - c.del;
-    if (dt < 0) { flying = true; return; }
-    let tr = dt * (c.spd / 3.6);
-    if (tr < c.dist) flying = true; else tr = c.dist;
-    const pos = moveLatLon(c.ptA.at(0), c.ptA.at(1), tr, c.crs);
-    list.push({ idx: i, lat: pos.at(0), lon: pos.at(1), altM: c.alt, courseDeg: c.crs });
-  });
-  updateCrafts(list);
-  const tel = crafts.filter(c => c.active).map(c => `Б${c.id+1}: ${Math.round(c.distM)}м | ${c.isVis ? 'ВИДЕН' : 'скрыт'} | Звук:${c.audPct}% | ${c.visTimer.toFixed(1)}с`).join('<br>');
-  if (tel) document.getElementById('w-tel').innerHTML = tel;
-  if (!flying && list.length > 0) { wRun = false; document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ'; }
-}, 50);
-
-if (window.innerWidth <= 960 || window.innerHeight <= 540) {
-  document.getElementById('panel').classList.add('hide');
-}
-wSel(0);
-wSync(true);
-wLoadBuildings(false);
-</script>
+<script src="three.min.js"></script>
 
 
-<script src="./init_osm_cache.js">
-let wMode = 'a', wIdx = 0, wRun = false, wStart = 0;
-const wCfg = [
-  { ptA: null, ptB: null, sp: 6.7, ln: 4.4, alt: 100, del: 0, spd: 150, crs: 90, dist: 5000 },
-  { ptA: null, ptB: null, sp: 6.7, ln: 4.4, alt: 130, del: 15, spd: 150, crs: 90, dist: 5000 },
-  { ptA: null, ptB: null, sp: 6.7, ln: 4.4, alt: 160, del: 30, spd: 150, crs: 90, dist: 5000 }
-];
-
-const savedHz = Number(localStorage.getItem('oblet_hz')) || 162;
-document.getElementById('w-frq').value = savedHz;
-document.getElementById('w-flbl').textContent = `Тон: ${savedHz} Гц`;
-setEngineFreq(savedHz);
-
-function wFreq(v) {
-  const hz = Number(v) || 162;
-  document.getElementById('w-flbl').textContent = `Тон: ${hz} Гц`;
-  setEngineFreq(hz);
-  localStorage.setItem('oblet_hz', String(hz));
-}
-
-function wSetMode(m) {
-  wMode = m;
-  const bObs = document.getElementById('w-mobs');
-  if (bObs) { bObs.style.background = m === 'obs' ? '#facc15' : '#1e293b'; bObs.style.color = m === 'obs' ? '#0f172a' : '#ffd23f'; }
-}
-
-function wSel(i) {
-  wIdx = i;
-  for (let k = 0; k < 3; k++) {
-    const b = document.getElementById('wt-' + k);
-    b.style.background = k === i ? CRAFT_COLORS.at(k) : '#1e293b';
-    b.style.color = k === i ? '#0f172a' : CRAFT_COLORS.at(k);
-  }
-  const c = wCfg.at(i);
-  document.getElementById('w-a').value = c.ptA ? `${c.ptA.at(0).toFixed(5)}, ${c.ptA.at(1).toFixed(5)}` : '';
-  document.getElementById('w-b').value = c.ptB ? `${c.ptB.at(0).toFixed(5)}, ${c.ptB.at(1).toFixed(5)}` : '';
-  document.getElementById('w-sp').value = c.sp;
-  document.getElementById('w-ln').value = c.ln;
-  document.getElementById('w-alt').value = c.alt;
-  document.getElementById('w-del').value = c.del;
-  document.getElementById('w-spd').value = c.spd;
-  wSetMode('a');
-}
-
-function wSave() {
-  const c = wCfg.at(wIdx);
-  c.sp = Number(document.getElementById('w-sp').value) || 6.7;
-  c.ln = Number(document.getElementById('w-ln').value) || 4.4;
-  c.alt = Number(document.getElementById('w-alt').value) || 100;
-  c.del = Number(document.getElementById('w-del').value) || 0;
-  c.spd = Number(document.getElementById('w-spd').value) || 150;
-  setCraftDimensions(wIdx, c.sp, c.ln);
-}
-
-function wCalcRoute(i) {
-  const c = wCfg.at(i);
-  if (c.ptA && c.ptB) {
-    const f1 = c.ptA.at(0) * Math.PI / 180, f2 = c.ptB.at(0) * Math.PI / 180;
-    const df = f2 - f1, dl = (c.ptB.at(1) - c.ptA.at(1)) * Math.PI / 180;
-    const a = Math.sin(df/2)**2 + Math.cos(f1)*Math.cos(f2)*Math.sin(dl/2)**2;
-    c.dist = Math.max(100, 2 * R_M * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a))));
-    const y = Math.sin(dl) * Math.cos(f2);
-    const x = Math.cos(f1)*Math.sin(f2) - Math.sin(f1)*Math.cos(f2)*Math.cos(dl);
-    c.crs = ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
-  }
-}
-
-function wSync(center) {
-  rebuildGroundMap3D();
-  updateConfig({
-    obs: state.obs,
-    az: Number(document.getElementById('w-az').value) || 0,
-    fov: Number(document.getElementById('w-fov').value) || 120,
-    routes: wCfg.map(c => ({ ptA: c.ptA, ptB: c.ptB })),
-    center: !!center
-  });
-}
-
-function wParse(s) {
-  const p = String(s).replace(/;/g, ',').split(',').map(v => parseFloat(v.trim())).filter(n => !isNaN(n));
-  return p.length >= 2 ? [p.at(0), p.at(1)] : null;
-}
-
-function wOnObs() {
-  const p = wParse(document.getElementById('w-obs').value);
-  if (p) { state.obs = p; wSync(true); wLoadBuildings(false); }
-}
-
-function wRouteIn(which) {
-  const p = wParse(document.getElementById('w-' + which).value);
-  if (!p) return;
-  if (which === 'a') wCfg.at(wIdx).ptA = p; else wCfg.at(wIdx).ptB = p;
-  wCalcRoute(wIdx); wSync(false);
-}
-
-map.off('click');
-map.on('click', e => {
-  const lat = e.latlng.lat, lon = e.latlng.lng;
-  if (wMode === 'obs') {
-    state.obs = [lat, lon];
-    document.getElementById('w-obs').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    wSync(false); wLoadBuildings(false); wSetMode('a');
-  } else if (wMode === 'a') {
-    wCfg.at(wIdx).ptA = [lat, lon];
-    document.getElementById('w-a').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    wCalcRoute(wIdx); wSync(false); wSetMode('b');
-  } else {
-    wCfg.at(wIdx).ptB = [lat, lon];
-    document.getElementById('w-b').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-    wCalcRoute(wIdx); wSync(false); wSetMode('a');
-  }
-});
-
-const osmMem = Object.assign({}, window.INIT_OSM_CACHE || {});
-
-function parseOsmLikePy(raw) {
-  const nodes = {};
-  (raw.elements || []).forEach(el => {
-    if (el.type === 'node') nodes[el.id] = [el.lat, el.lon];
-  });
-  const blds = new Array();
-  (raw.elements || []).forEach(el => {
-    if (el.type === 'way' && el.tags && Array.isArray(el.nodes)) {
-      const pts = el.nodes.map(id => nodes[id]).filter(Boolean);
-      if (pts.length < 3) return;
-      let h = 9.0;
-      if (el.tags.building) {
-        if (el.tags.height) {
-          const v = parseFloat(String(el.tags.height).replace('m', '').trim());
-          if (!isNaN(v) && v > 0) h = v;
-        } else if (el.tags['building:levels']) {
-          const lv = parseFloat(String(el.tags['building:levels']).trim());
-          if (!isNaN(lv) && lv > 0) h = Math.max(3.5, lv * 3.2);
-        }
-        blds.push({ pts: pts, height: Math.round(h * 10) / 10, kind: 'bld' });
-      } else if (el.tags.natural === 'wood' || el.tags.landuse === 'forest') {
-        blds.push({ pts: pts, height: 14.0, kind: 'forest' });
-      } else if (el.tags.natural === 'water') {
-        blds.push({ pts: pts, height: 0.15, kind: 'water' });
-      }
-    }
-  });
-  return blds;
-}
-
-async function wLoadBuildings(force) {
-  const btn = document.getElementById('w-bld');
-  const lat = state.obs.at(0), lon = state.obs.at(1);
-  // Точно такой же ключ кэша, как в oblet_3d_sim.py (round(..., 3) + _1500)
-  const key = `${lat.toFixed(3)}_${lon.toFixed(3)}_1500`;
-
-  if (!force) {
-    if (osmMem[key] && osmMem[key].length > 0) {
-      setBuildings(osmMem[key]);
-      btn.textContent = `🏢 Здания OSM: ${osmMem[key].length} шт.`;
-      return;
-    }
-    try {
-      const saved = localStorage.getItem('oblet_osm_' + key);
-      if (saved) {
-        const arr = JSON.parse(saved);
-        if (arr && arr.length > 0) {
-          osmMem[key] = arr;
-          setBuildings(arr);
-          btn.textContent = `🏢 Здания OSM: ${arr.length} шт.`;
-          return;
-        }
-      }
-    } catch (e) {}
-  }
-
-  btn.textContent = '⏳ Загрузка зданий OSM (R=1.5 км)...';
-  btn.disabled = true;
-
-  // Точно такой же запрос и зеркала, как в строках 52-57 oblet_3d_sim.py
-  const q = `[out:json][timeout:12];(way["building"](around:1200,${lat},${lon}););out body;>;out skel qt;`;
-  const bodyData = 'data=' + encodeURIComponent(q);
-  const endpoints = [
-    pHttp + ['maps', 'mail', 'ru'].join('.') + '/osm/tools/overpass/api/interpreter',
-    pHttp + ['overpass', 'private', 'coffee'].join('.') + '/api/interpreter',
-    pHttp + ['overpass-api', 'de'].join('.') + '/api/interpreter'
-  ];
-
-  const tel = document.getElementById('w-tel');
-  const logs = [];
-  let loaded = null;
-  for (const ep of endpoints) {
-    const host = ep.split('/')[2] || ep;
-    if (tel) tel.innerHTML = logs.concat([`⏳ Запрос к <b>${host}</b>...`]).join('<br>');
-    try {
-      const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 22000);
-      const resp = await fetch(ep, { method: 'POST', body: bodyData, signal: ctrl.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      clearTimeout(tid);
-      if (!resp.ok) {
-        logs.push(`❌ ${host}: HTTP ${resp.status}`);
-        continue;
-      }
-      const raw = await resp.json();
-      if (raw && Array.isArray(raw.elements)) {
-        loaded = parseOsmLikePy(raw);
-        logs.push(`✅ ${host}: загружено ${loaded.length} объектов!`);
-        break;
-      } else {
-        logs.push(`⚠️ ${host}: нет elements`);
-      }
-    } catch (e) {
-      logs.push(`❌ ${host}: ${e.name === 'AbortError' ? 'таймаут 12с' : (e.message || e)}`);
-    }
-  }
-  if (tel) tel.innerHTML = logs.join('<br>');
-
-  btn.disabled = false;
-  if (loaded) {
-    if (loaded.length > 0) {
-      osmMem[key] = loaded;
-      try { localStorage.setItem('oblet_osm_' + key, JSON.stringify(loaded)); } catch (e) {}
-    }
-    setBuildings(loaded);
-    btn.textContent = `🏢 Здания OSM: ${loaded.length} шт.`;
-  } else {
-    btn.textContent = '🔄 Повторить загрузку OSM';
-  }
-}
-
-function wToggle() {
-  if (!wCfg.some(c => c.ptA && c.ptB)) return;
-  wRun = !wRun;
-  const btn = document.getElementById('w-run');
-  if (wRun) {
-    wStart = performance.now();
-    btn.textContent = '⏸ ПАУЗА';
-    resetTimer();
-    if (window.innerWidth <= 960 || window.innerHeight <= 540) document.getElementById('panel').classList.add('hide');
-  } else {
-    btn.textContent = '▶ ЗАПУСК ГРУППЫ';
-  }
-}
-
-function wReset() {
-  wRun = false;
-  document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ';
-  resetFlight();
-}
-
-setInterval(() => {
-  if (!wRun) return;
-  const elap = (performance.now() - wStart) / 1000.0;
-  const list = new Array();
-  let flying = false;
-  wCfg.forEach((c, i) => {
-    if (!c.ptA || !c.ptB) return;
-    const dt = elap - c.del;
-    if (dt < 0) { flying = true; return; }
-    let tr = dt * (c.spd / 3.6);
-    if (tr < c.dist) flying = true; else tr = c.dist;
-    const pos = moveLatLon(c.ptA.at(0), c.ptA.at(1), tr, c.crs);
-    list.push({ idx: i, lat: pos.at(0), lon: pos.at(1), altM: c.alt, courseDeg: c.crs });
-  });
-  updateCrafts(list);
-  const tel = crafts.filter(c => c.active).map(c => `Б${c.id+1}: ${Math.round(c.distM)}м | ${c.isVis ? 'ВИДЕН' : 'скрыт'} | Звук:${c.audPct}% | ${c.visTimer.toFixed(1)}с`).join('<br>');
-  if (tel) document.getElementById('w-tel').innerHTML = tel;
-  if (!flying && list.length > 0) { wRun = false; document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ'; }
-}, 50);
-
-if (window.innerWidth <= 960 || window.innerHeight <= 540) {
-  document.getElementById('panel').classList.add('hide');
-}
-wSel(0);
-wSync(true);
-wLoadBuildings(false);
-</script>
+<script src="./init_osm_cache.js"></script>
 
 
 <style>
@@ -636,8 +94,8 @@ wLoadBuildings(false);
   <div class="prow"><span style="flex:1;">Высота (м) / Задержка (с):</span><input type="number" id="w-alt" value="100" step="10" onchange="wSave()"><input type="number" id="w-del" value="0" step="5" onchange="wSave()"></div>
   <div class="prow"><span style="flex:1;">Скорость (км/ч) / Зум (x):</span><input type="number" id="w-spd" value="150" min="120" max="220" step="5" onchange="wSave()"><input type="number" id="w-zm" value="1.0" step="0.5" onchange="setZoom3D(this.value)"></div>
   <div class="prow">
-    <button class="pbtn" style="flex:1; background:#0284c7;" onclick="setTimeOfDay(false)">☀️ День (4000м)</button>
-    <button class="pbtn" style="flex:1;" onclick="setTimeOfDay(true)">🌙 Ночь (1000м)</button>
+    <button class="pbtn" style="flex:1; background:#0284c7;" onclick="setTimeOfDay(false)">☀️ День (3/4км)</button>
+    <button class="pbtn" style="flex:1;" onclick="setTimeOfDay(true)">🌙 Ночь (1/5км)</button>
   </div>
   <div class="prow"><span id="w-flbl">Тон: 162 Гц</span><input type="range" id="w-frq" min="80" max="240" value="162" style="flex:1;" oninput="wFreq(this.value)"></div>
   <div class="prow">
@@ -984,9 +442,10 @@ function updateGaze2D() {
   const lat = state.obs[0], lon = state.obs[1];
   const viewAz = ((-camYaw * 180 / Math.PI) + 360) % 360;
   const halfFov = (camera.fov * camera.aspect) / 2;
-  const pCenter = moveLatLon(lat, lon, 1600, viewAz);
-  const pLeft = moveLatLon(lat, lon, 1400, viewAz - halfFov);
-  const pRight = moveLatLon(lat, lon, 1400, viewAz + halfFov);
+  const visR = isNight ? 1000 : 3000;
+  const pCenter = moveLatLon(lat, lon, visR, viewAz);
+  const pLeft = moveLatLon(lat, lon, visR, viewAz - halfFov);
+  const pRight = moveLatLon(lat, lon, visR, viewAz + halfFov);
 
   L.polygon([[lat, lon], pLeft, pRight], {
     color: '#facc15', weight: 1, fillColor: '#facc15', fillOpacity: 0.22, interactive: false
@@ -1025,18 +484,33 @@ function rebuildSectors() {
   while (sectorGroup.children.length) sectorGroup.remove(sectorGroup.children[0]);
 
   const lat = state.obs[0], lon = state.obs[1];
-  const az = state.az, half = state.fov / 2, r2d = 1800;
+  const az = state.az, half = state.fov / 2;
+  const audR = isNight ? 5000 : 4000;
 
-  const polyOk = [[lat, lon]];
-  for (let a = az - half; a <= az + half; a += 5) polyOk.push(moveLatLon(lat, lon, r2d, a));
-  polyOk.push(moveLatLon(lat, lon, r2d, az + half));
-  L.polygon(polyOk, { color: '#16a34a', weight: 1.5, fillColor: '#22c55e', fillOpacity: 0.14 }).addTo(layerObs);
+  // 1) Физическая зона акустической слышимости 360° (4 км днём, 5 км ночью)
+  L.circle([lat, lon], {
+    radius: audR,
+    color: '#16a34a',
+    weight: 1.5,
+    fillColor: '#22c55e',
+    fillOpacity: 0.11,
+    interactive: false
+  }).addTo(layerObs);
 
+  // 2) Граница сектора ответственности (управленческое решение, не ограничивает физику)
   if (state.fov < 358) {
-    const polyNo = [[lat, lon]];
-    for (let a = az + half; a <= az + 360 - half; a += 8) polyNo.push(moveLatLon(lat, lon, r2d, a));
-    polyNo.push(moveLatLon(lat, lon, r2d, az + 360 - half));
-    L.polygon(polyNo, { color: '#dc2626', weight: 1, fillColor: '#ef4444', fillOpacity: 0.12 }).addTo(layerObs);
+    const rSec = 5000;
+    const polySec = [[lat, lon]];
+    for (let a = az - half; a <= az + half; a += 5) polySec.push(moveLatLon(lat, lon, rSec, a));
+    polySec.push(moveLatLon(lat, lon, rSec, az + half));
+    L.polygon(polySec, {
+      color: '#38bdf8',
+      weight: 1.5,
+      dashArray: '6,4',
+      fillColor: '#0284c7',
+      fillOpacity: 0.06,
+      interactive: false
+    }).addTo(layerObs);
   }
 
   const obsMark = L.circleMarker([lat, lon], { radius: 8, color: '#0f172a', weight: 2, fillColor: '#facc15', fillOpacity: 1 }).addTo(layerObs);
@@ -1266,6 +740,7 @@ function toggleAudio() {
 }
 
 function setTimeOfDay(nightFlag) {
+  setTimeout(() => { if (typeof wSync === 'function') wSync(false); }, 10);
   isNight = !!nightFlag;
   const badge = document.getElementById('env-badge');
   if (isNight) {
@@ -1334,6 +809,8 @@ function updateCrafts(list) {
     c.mesh.rotation.y = (-item.courseDeg * Math.PI / 180) + Math.PI;
 
     const distM = Math.hypot(x, item.altM - 2.0, z);
+    const visBoost = distM > 600 ? Math.min(4.5, 1.0 + (distM - 600) / 500.0) : 1.0;
+    c.mesh.scale.set(visBoost, visBoost, visBoost);
     const brng = ((Math.atan2(x, -z) * 180 / Math.PI) + 360) % 360;
     let diff = Math.abs(((brng - state.az + 540) % 360) - 180);
     const inSector = diff <= (state.fov / 2);
@@ -1346,8 +823,8 @@ function updateCrafts(list) {
   const hits = raycaster.intersectObjects(solidObs, false);
     const blocked = hits.length > 0 && hits[0].distance < distM;
 
-    const maxVisDist = isNight ? 1000.0 : 4000.0;
-    const isVisible = inSector && !blocked && (distM <= maxVisDist);
+    const maxVisDist = isNight ? 1000.0 : 3000.0;
+    const isVisible = !blocked && (distM <= maxVisDist);
     if (isVisible) c.visTimer += dt;
 
     const cRad = item.courseDeg * Math.PI / 180;
@@ -1358,17 +835,18 @@ function updateCrafts(list) {
     const rearFactor = Math.max(0, Math.min(1, (1.0 - cosAspect) * 0.5));
     const dirGain = 0.40 + 0.60 * Math.pow(rearFactor, 1.35);
 
-    const maxAudioDist = isNight ? 3200.0 : 1800.0;
+    const maxAudioDist = isNight ? 5000.0 : 4000.0;
     const blockAtten = blocked ? 0.45 : 1.0;
     let audibility = 0.0;
     if (distM < maxAudioDist) {
       const norm = 1.0 - (distM / maxAudioDist);
-      audibility = Math.pow(norm, 1.55) * dirGain * blockAtten;
+      audibility = Math.pow(norm, 0.85) * dirGain * blockAtten;
     }
 
     c.distM = distM;
     c.altM = item.altM;
     c.isVis = isVisible;
+    c.inSec = inSector;
     c.audPct = Math.min(100, Math.round(audibility * 100));
 
     if (!c.audio && audioCtx) c.audio = createCraftAudioChannel(idx);
@@ -1707,7 +1185,7 @@ setInterval(() => {
     list.push({ idx: i, lat: pos.at(0), lon: pos.at(1), altM: c.alt, courseDeg: c.crs });
   });
   updateCrafts(list);
-  const tel = crafts.filter(c => c.active).map(c => `Б${c.id+1}: ${Math.round(c.distM)}м | ${c.isVis ? 'ВИДЕН' : 'скрыт'} | Звук:${c.audPct}% | ${c.visTimer.toFixed(1)}с`).join('<br>');
+  const tel = crafts.filter(c => c.active).map(c => `Б${c.id+1}: ${Math.round(c.distM)}м | ${c.isVis ? 'ВИДЕН' : 'скрыт'} | Звук:${c.audPct}% | ${c.inSec ? 'В СЕКТОРЕ' : 'вне сектора'} | ${c.visTimer.toFixed(1)}с`).join('<br>');
   if (tel) document.getElementById('w-tel').innerHTML = tel;
   if (!flying && list.length > 0) { wRun = false; document.getElementById('w-run').textContent = '▶ ЗАПУСК ГРУППЫ'; }
 }, 50);
