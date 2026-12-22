@@ -1718,6 +1718,57 @@ if (window.innerWidth <= 960 || window.innerHeight <= 540) {
 wSel(0);
 wSync(true);
 wLoadBuildings(false);
+
+let isTouchDrag = false, tPrevX = 0, tPrevY = 0, pinchStartDist = 0, pinchStartFov = 52;
+
+container.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    isTouchDrag = true;
+    tPrevX = e.touches[0].clientX;
+    tPrevY = e.touches[0].clientY;
+  } else if (e.touches.length === 2) {
+    isTouchDrag = false;
+    pinchStartDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    pinchStartFov = camera.fov;
+  }
+}, { passive: false });
+
+container.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length === 1 && isTouchDrag) {
+    const cx = e.touches[0].clientX;
+    const cy = e.touches[0].clientY;
+    camYaw -= (cx - tPrevX) * 0.0055;
+    camPitch = Math.max(-0.35, Math.min(1.45, camPitch - (cy - tPrevY) * 0.0055));
+    tPrevX = cx;
+    tPrevY = cy;
+    updateGaze2D();
+  } else if (e.touches.length === 2 && pinchStartDist > 0) {
+    const curDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    camera.fov = Math.max(5, Math.min(75, pinchStartFov * (pinchStartDist / Math.max(10, curDist))));
+    camera.updateProjectionMatrix();
+    const zmEl = document.getElementById('w-zm');
+    if (zmEl) zmEl.value = (52 / camera.fov).toFixed(1);
+    updateGaze2D();
+  }
+}, { passive: false });
+
+container.addEventListener('touchend', e => {
+  if (e.touches.length === 0) {
+    isTouchDrag = false;
+    pinchStartDist = 0;
+  } else if (e.touches.length === 1) {
+    isTouchDrag = true;
+    tPrevX = e.touches[0].clientX;
+    tPrevY = e.touches[0].clientY;
+  }
+}, { passive: true });
 </script>
 
 
