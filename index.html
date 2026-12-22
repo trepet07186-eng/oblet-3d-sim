@@ -94,6 +94,7 @@
     <button class="pbtn" id="w-mapbtn" style="border:1px solid #38bdf8; color:#38bdf8;" onclick="toggleBaseMap()">🛰️ Спутник</button>
   </div>
   <button class="pbtn" id="w-bld" style="background:#1e3a8a; color:#93c5fd; border:1px solid #3b82f6;" onclick="wLoadBuildings(true)">🏢 Загрузить здания OSM (R=1.5 км)</button>
+  <button class="pbtn" id="btn-radar-ext" style="background:#1e293b; color:#38bdf8; border:1px solid #0284c7;" onclick="toggleRadarExtLayer()">📡 Расчётный слой ПФО: ВЫКЛ</button>
 
   <b style="color:#38bdf8;">🧭 СЕКТОР ОБЗОРА</b>
   <div class="prow"><span style="flex:1;">Азимут / Ширина (°):</span><input type="number" id="w-az" value="0" onchange="wSync(false)"><input type="number" id="w-fov" value="120" onchange="wSync(false)"></div>
@@ -1673,8 +1674,209 @@ container.addEventListener('touchend', e => {
     tPrevY = e.touches[0].clientY;
   }
 }, { passive: true });
+
+// === ИНТЕГРАЦИЯ РАСЧЁТНОГО СЛОЯ РАДАР ПФО ===
+const layerRadarExt = L.layerGroup().addTo(map);
+let radarExtEnabled = false;
+let radarExtRawTargets = [];
+let radarExtFetchTimer = null;
+let radarExtTickTimer = null;
+const extMarkersMap = {};
+const ext3dPool = [];
+
+function lookAtExtTarget(lat, lon, altM) {
+  const xz = toLocalXZ(state.obs[0], state.obs[1], lat, lon);
+  const x = xz[0], z = xz[1];
+  const hDist = Math.hypot(x, z);
+  camYaw = Math.atan2(-x, -z);
+  camPitch = Math.max(-0.35, Math.min(1.45, Math.atan2((altM || 150) - 2.0, Math.max(1, hDist))));
+  updateGaze2D();
+}
+
+function getExt3dSlot(slotIdx) {
+  while (ext3dPool.length <= slotIdx) {
+    const mesh = createLowWingMesh(isNight ? 0xf8fafc : 0x1e293b);
+    const box = document.createElement('div');
+    box.className = 'track-box';
+    const lbl = document.createElement('div');
+    lbl.className = 'track-lbl';
+    box.appendChild(lbl);
+    container.appendChild(box);
+    ext3dPool.push({ mesh, box, lbl, audio: null, lastMs: performance.now(), prevDist: null, tid: null });
+  }
+  return ext3dPool[slotIdx];
+}
+
+function hideAllExt3d() {
+  ext3dPool.forEach(s => {
+    s.mesh.visible = false;
+    s.box.style.display = 'none';
+    s.tid = null;
+    if (s.audio && audioCtx) s.audio.masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+  });
+}
+
+async function fetchRadarExtData() {
+  if (!radarExtEnabled) return;
+  const btn = document.getElementById('btn-radar-ext');
+  const baseUrl = pHttp + ['trepet07186-eng', 'github', 'io'].join('.') + '/radar-pfo-web/';
+  const ts = Date.now();
+  async function getList(fname) {
+    try {
+      const r = await fetch(baseUrl + fname + '?t=' + ts);
+      if (!r.ok) return [];
+      const j = await r.json();
+      return Array.isArray(j) ? j : (j && Array.isArray(j.targets) ? j.targets : []);
+    } catch (e) { return []; }
+  }
+  const [mList, aList] = await Promise.all([getList('ext_state_ovzrku1990.json'), getList('auto_ext_state.json')]);
+  radarExtRawTargets = [...mList, ...aList];
+  stepRadarExtLive();
+  if (btn && radarExtEnabled) btn.textContent = '📡 Расчётный слой ПФО: ВКЛ (' + radarExtRawTargets.length + ')';
+}
+
+function stepRadarExtLive() {
+  if (!radarExtEnabled) { layerRadarExt.clearLayers(); hideAllExt3d(); return; }
+  const now = performance.now();
+  const nowSec = Date.now() / 1000.0;
+  const obsLat = state.obs[0], obsLon = state.obs[1];
+  const solidObs = buildingsGroup.children.filter(m => !m.userData.noBlock);
+  const w = container.clientWidth || 500, h = container.clientHeight || 500;
+  const focalPx = (h * 0.5) / Math.max(0.05, Math.tan((camera.fov * 0.5) * Math.PI / 180.0));
+  const seenIds = new Set(), nearTelRows = [];
+  let slotIdx = 0;
+
+  radarExtRawTargets.forEach((t, rawIdx) => {
+    const tid = String(t.id || ('EXT-' + rawIdx));
+    const spd = Number(t.speed) || 150, crs = Number(t.course) || 0;
+    const km = ((nowSec - Number(t.start_ts || 0)) / 3600.0) * spd;
+    if (km < 0 || km > (Number(t.max_km) || 500)) return;
+    seenIds.add(tid);
+
+    const cur = moveLatLon(Number(t.start_lat), Number(t.start_lon), km * 1000.0, crs);
+    const fwd = moveLatLon(cur[0], cur[1], 40000.0, crs);
+    const isAuto = !!t.auto;
+
+    let rec = extMarkersMap[tid];
+    if (!rec) {
+      const lPast = L.polyline([[t.start_lat, t.start_lon], cur], { color: isAuto ? '#7dd3fc' : '#00bfff', weight: 1.5, opacity: 0.55 }).addTo(layerRadarExt);
+      const lFwd = L.polyline([cur, fwd], { color: isAuto ? '#7dd3fc' : '#00bfff', weight: 2, dashArray: '6,5', opacity: 0.9 }).addTo(layerRadarExt);
+      const mk = L.circleMarker(cur, { radius: 6, color: '#fff', weight: 1.5, fillColor: isAuto ? '#38bdf8' : '#0284c7', fillOpacity: 0.95 }).addTo(layerRadarExt);
+      mk.bindTooltip(tid, { permanent: true, direction: 'right', offset: [6, 0] });
+      mk.bindPopup('', { autoClose: false });
+      rec = { lPast, lFwd, mk };
+      extMarkersMap[tid] = rec;
+    } else {
+      rec.lPast.setLatLngs([[t.start_lat, t.start_lon], cur]);
+      rec.lFwd.setLatLngs([cur, fwd]);
+      rec.mk.setLatLng(cur);
+    }
+
+    const popEl = rec.mk.getPopup();
+    if (popEl && (!popEl.isOpen() || !popEl.getContent())) {
+      const div = document.createElement('div');
+      div.style.cssText = 'font-family:Consolas,monospace;font-size:11px;color:#0f172a;';
+      div.innerHTML = '<b>' + tid + '</b> | Курс: ' + Math.round(crs) + '° | V: ' + Math.round(spd) + ' км/ч';
+      const bLook = document.createElement('button');
+      bLook.textContent = '👁️ Навести 3D-камеру';
+      bLook.style.cssText = 'display:block;margin-top:5px;padding:4px 8px;background:#0284c7;color:#fff;border:none;border-radius:4px;cursor:pointer;font-weight:bold;';
+      bLook.onclick = () => lookAtExtTarget(cur[0], cur[1], Number(t.alt) || 150);
+      div.appendChild(bLook);
+      popEl.setContent(div);
+    }
+
+    if (slotIdx >= 15) return;
+    const xz = toLocalXZ(obsLat, obsLon, cur[0], cur[1]);
+    const x = xz[0], z = xz[1], altM = Number(t.alt) || 150.0;
+    const distM = Math.hypot(x, altM - 2.0, z);
+    if (distM > 6500) return;
+
+    const slot = getExt3dSlot(slotIdx++);
+    slot.tid = tid;
+    const dt = slot.lastMs > 0 ? Math.max(0.05, (now - slot.lastMs) / 1000.0) : 0.25;
+    slot.lastMs = now;
+    slot.mesh.visible = true;
+    slot.mesh.position.set(x, altM, z);
+    slot.mesh.rotation.y = (-crs * Math.PI / 180.0) + Math.PI;
+    const visBoost = distM > 600 ? Math.min(4.5, 1.0 + (distM - 600) / 500.0) : 1.0;
+    slot.mesh.scale.set(visBoost, visBoost, visBoost);
+
+    const origin = new THREE.Vector3(0, 2.0, 0), targetVec = new THREE.Vector3(x, altM, z);
+    raycaster.set(origin, targetVec.clone().sub(origin).normalize());
+    const hits = raycaster.intersectObjects(solidObs, false);
+    const blocked = hits.length > 0 && hits[0].distance < distM;
+    const isVis = !blocked && (distM <= (isNight ? 1500.0 : 3000.0));
+
+    const brng = ((Math.atan2(x, -z) * 180 / Math.PI) + 360) % 360;
+    const baseAud = isNight ? 5000.0 : 4000.0;
+    const wCos = Math.cos((((windFromDeg + 180) % 360 - ((brng + 180) % 360)) * Math.PI) / 180.0);
+    const maxAud = baseAud * (1.0 + Math.max(-0.25, Math.min(0.30, (windSpeedMs * wCos) / 35.0)));
+    const aud = distM < maxAud ? Math.pow(1.0 - distM / maxAud, 0.85) * (blocked ? 0.45 : 1.0) : 0.0;
+    const audPct = Math.min(100, Math.round(aud * 100));
+
+    if (audioEnabled && aud > 0.01) {
+      ensureAudioContext();
+      if (!slot.audio && audioCtx) slot.audio = createCraftAudioChannel(slotIdx % 3);
+      if (slot.audio && audioCtx) {
+        const dop = Math.max(0.75, Math.min(1.30, 343.0 / (343.0 - (slot.prevDist !== null ? (slot.prevDist - distM) / dt : 0))));
+        const fS = baseEngineFreq * dop;
+        slot.audio.oscEngine1.frequency.setTargetAtTime(fS, audioCtx.currentTime, 0.08);
+        slot.audio.oscEngine2.frequency.setTargetAtTime(fS * 2.0, audioCtx.currentTime, 0.08);
+        slot.audio.oscBlade1.frequency.setTargetAtTime(fS * 3.0, audioCtx.currentTime, 0.08);
+        slot.audio.oscBlade2.frequency.setTargetAtTime(fS * 6.0, audioCtx.currentTime, 0.08);
+        slot.audio.masterGain.gain.setTargetAtTime(aud * 0.26, audioCtx.currentTime, 0.1);
+      }
+    } else if (slot.audio && audioCtx) slot.audio.masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
+    slot.prevDist = distM;
+
+    if (isVis && showTrackBoxes) {
+      camera.updateMatrixWorld();
+      const proj = targetVec.clone().project(camera);
+      if (proj.z < 1.0 && Math.abs(proj.x) <= 1.05 && Math.abs(proj.y) <= 1.05) {
+        const bSize = Math.max(34, Math.min(220, Math.round((6.7 * visBoost / Math.max(10, distM)) * focalPx * 1.85)));
+        slot.box.style.display = 'block';
+        slot.box.style.left = Math.round((proj.x * 0.5 + 0.5) * w) + 'px';
+        slot.box.style.top = Math.round((-proj.y * 0.5 + 0.5) * h) + 'px';
+        slot.box.style.width = bSize + 'px'; slot.box.style.height = bSize + 'px';
+        const elev = Math.atan2(altM - 2.0, Math.max(1, Math.hypot(x, z))) * 180 / Math.PI;
+        slot.lbl.textContent = tid + ' | ' + Math.round(distM) + 'м | Аз:' + Math.round(brng) + '° | УМ:' + (elev >= 0 ? '+' : '') + elev.toFixed(1) + '°';
+      } else slot.box.style.display = 'none';
+    } else slot.box.style.display = 'none';
+
+    if (distM <= 5500) nearTelRows.push('📡 ' + tid + ': ' + Math.round(distM) + 'м | Аз:' + Math.round(brng) + '° | ' + (isVis ? 'ВИДЕН' : 'скрыт') + ' | Звук:' + audPct + '%');
+  });
+
+  for (let k = slotIdx; k < ext3dPool.length; k++) {
+    ext3dPool[k].mesh.visible = false; ext3dPool[k].box.style.display = 'none';
+    if (ext3dPool[k].audio && audioCtx) ext3dPool[k].audio.masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.08);
+  }
+  Object.keys(extMarkersMap).forEach(id => {
+    if (!seenIds.has(id)) {
+      layerRadarExt.removeLayer(extMarkersMap[id].lPast); layerRadarExt.removeLayer(extMarkersMap[id].lFwd);
+      layerRadarExt.removeLayer(extMarkersMap[id].mk); delete extMarkersMap[id];
+    }
+  });
+  if (!wRun && nearTelRows.length > 0) {
+    const telEl = document.getElementById('w-tel');
+    if (telEl) telEl.innerText = nearTelRows.slice(0, 6).join('\n');
+  }
+}
+
+function toggleRadarExtLayer() {
+  radarExtEnabled = !radarExtEnabled;
+  const btn = document.getElementById('btn-radar-ext');
+  if (radarExtEnabled) {
+    ensureAudioContext();
+    if (btn) { btn.textContent = '⏳ Загрузка слоя ПФО...'; btn.style.background = '#0c4a6e'; btn.style.color = '#7dd3fc'; }
+    fetchRadarExtData();
+    radarExtFetchTimer = setInterval(fetchRadarExtData, 30000);
+    radarExtTickTimer = setInterval(stepRadarExtLive, 150);
+  } else {
+    clearInterval(radarExtFetchTimer); clearInterval(radarExtTickTimer);
+    layerRadarExt.clearLayers(); Object.keys(extMarkersMap).forEach(k => delete extMarkersMap[k]); hideAllExt3d();
+    if (btn) { btn.textContent = '📡 Расчётный слой ПФО: ВЫКЛ'; btn.style.background = '#1e293b'; btn.style.color = '#38bdf8'; }
+  }
+}
 </script>
-
-
 </body>
 </html>
