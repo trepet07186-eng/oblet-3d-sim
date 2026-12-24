@@ -61,7 +61,7 @@
   .ok { color: #4ade80; font-weight: bold; }
   .no { color: #f87171; font-weight: bold; }
   #mob-btn { position: fixed; top: 8px; left: 8px; z-index: 2000; background: rgba(15,23,42,0.92); color: #facc15; border: 1px solid #facc15; border-radius: 6px; padding: 5px 9px; font-weight: bold; cursor: pointer; font-size: 11px; }
-  #fs-btn { position: fixed; top: 8px; left: 82px; z-index: 2000; background: rgba(15,23,42,0.92); color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; padding: 5px 8px; font-weight: bold; cursor: pointer; font-size: 11px; }
+  #fs-btn { position: fixed; top: 10px; left: 98px; z-index: 1200; background: #0f172a; color: #38bdf8; border: 1px solid #334155; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-weight: bold; }
   #panel { position: fixed; top: 0; left: 0; width: 295px; max-width: 85vw; height: 100%; background: rgba(17,20,23,0.95); border-right: 2px solid #334155; padding: 40px 8px 14px 8px; overflow-y: auto; z-index: 1900; display: flex; flex-direction: column; gap: 5px; font-size: 11px; -webkit-overflow-scrolling: touch; }
   #panel.hide { display: none; }
   .prow { display: flex; gap: 4px; align-items: center; }
@@ -81,6 +81,8 @@
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     pointer-events: none; z-index: 755; overflow: visible;
   }
+
+  .leaflet-top.leaflet-left { top: 56px !important; left: 10px !important; }
 </style>
 </head>
 <body>
@@ -148,7 +150,7 @@
 </div>
 <div id="split">
   <div class="pane">
-    <div class="badge" style="left:50px;">🗺️ 2D Карта (жёлтый конус — взгляд камеры 3D)</div>
+    <div id="badge-2d" class="badge" style="left:auto !important; top:auto !important; right:10px !important; bottom:10px !important;">🗺️ 2D Карта (жёлтый конус — взгляд камеры 3D)</div>
     <div id="map"></div>
   </div>
   <div class="pane">
