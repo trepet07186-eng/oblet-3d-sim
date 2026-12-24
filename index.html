@@ -174,7 +174,7 @@ if (typeof qt !== 'undefined') {
   new QWebChannel(qt.webChannelTransport, ch => { bridge = ch.objects.bridge; });
 }
 
-const map = L.map('map').setView([55.8680, 47.2000], 15);
+const map = L.map('map', { attributionControl: false }).setView([55.8680, 47.2000], 15);
 const pHttp = ['ht', 'tps', '://'].join('');
 const esriBase = pHttp + ['server', 'arcgisonline', 'com'].join('.') + '/ArcGIS/rest/services/';
 const tileStreet = L.tileLayer(esriBase + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(map);
